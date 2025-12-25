@@ -97,66 +97,84 @@ namespace SqlEncodingFixer.ConsoleApp.Services
 
         /// <summary>
         /// Convierte el tipo de retorno de carro
+        /// Normaliza todos los tipos (CRLF, LF, CR) al tipo objetivo
         /// </summary>
         public byte[] ConvertLineEnding(byte[] fileBytes, string targetLineEnding)
         {
             if (fileBytes == null || fileBytes.Length == 0)
                 return fileBytes;
 
+            // Primero normalizamos todo a LF interno
+            byte[] normalized = NormalizeToLF(fileBytes);
+
+            // Luego convertimos al formato objetivo
+            if (targetLineEnding == "CRLF")
+            {
+                return ConvertLFToCRLF(normalized);
+            }
+
+            // Si es LF, ya está normalizado
+            return normalized;
+        }
+
+        /// <summary>
+        /// Normaliza todos los tipos de saltos de línea a LF
+        /// </summary>
+        private byte[] NormalizeToLF(byte[] fileBytes)
+        {
             using (var ms = new MemoryStream())
             {
                 for (int i = 0; i < fileBytes.Length; i++)
                 {
                     if (fileBytes[i] == 0x0D) // CR
                     {
-                        if (i + 1 < fileBytes.Length && fileBytes[i + 1] == 0x0A) // CRLF
+                        // Verificar si es CRLF
+                        if (i + 1 < fileBytes.Length && fileBytes[i + 1] == 0x0A)
                         {
-                            // Saltamos el CR, la siguiente iteración manejará el LF
-                            continue;
+                            // Es CRLF, escribir solo LF y saltar el siguiente LF
+                            ms.WriteByte(0x0A);
+                            i++; // Saltar el LF que sigue al CR
                         }
-                        // CR solo (antiguo Mac)
-                        if (targetLineEnding == "LF")
+                        else
                         {
-                            ms.WriteByte(0x0A); // Escribir LF
-                        }
-                        else if (targetLineEnding == "CRLF")
-                        {
-                            ms.WriteByte(0x0D);
+                            // Es CR solo, convertir a LF
                             ms.WriteByte(0x0A);
                         }
                     }
                     else if (fileBytes[i] == 0x0A) // LF
                     {
-                        // Verificar si es parte de CRLF
-                        if (i > 0 && fileBytes[i - 1] == 0x0D)
-                        {
-                            // Es parte de CRLF
-                            if (targetLineEnding == "LF")
-                            {
-                                // Ya escribimos el LF en la iteración anterior
-                                continue;
-                            }
-                            else if (targetLineEnding == "CRLF")
-                            {
-                                ms.WriteByte(0x0A); // Completar CRLF
-                            }
-                        }
-                        else
-                        {
-                            // LF sin CR
-                            if (targetLineEnding == "CRLF")
-                            {
-                                ms.WriteByte(0x0D);
-                                ms.WriteByte(0x0A);
-                            }
-                            else
-                            {
-                                ms.WriteByte(0x0A);
-                            }
-                        }
+                        // LF solo, mantener como está
+                        ms.WriteByte(0x0A);
                     }
                     else
                     {
+                        // Cualquier otro byte, copiar tal cual
+                        ms.WriteByte(fileBytes[i]);
+                    }
+                }
+
+                return ms.ToArray();
+            }
+        }
+
+        /// <summary>
+        /// Convierte todos los LF a CRLF
+        /// </summary>
+        private byte[] ConvertLFToCRLF(byte[] fileBytes)
+        {
+            using (var ms = new MemoryStream())
+            {
+                for (int i = 0; i < fileBytes.Length; i++)
+                {
+                    if (fileBytes[i] == 0x0A) // LF
+                    {
+                        // Convertir LF a CRLF
+                        ms.WriteByte(0x0D);
+                        ms.WriteByte(0x0A);
+                    }
+                    else
+                    {
+                        // Copiar cualquier otro byte
                         ms.WriteByte(fileBytes[i]);
                     }
                 }

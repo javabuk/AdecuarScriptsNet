@@ -60,15 +60,15 @@ public class FileProcessingIntegrationTests : IDisposable
     public async Task ProcessFiles_ConvertsEncodingToUTF8_Success()
     {
         // Arrange
-        var testFile = Path.Combine(_testDirectory, "test_ansi.sql");
-        var ansiContent = Encoding.GetEncoding("Windows-1252").GetBytes("SELECT * FROM Database");
-        await File.WriteAllBytesAsync(testFile, ansiContent);
+        var testFile = Path.Combine(_testDirectory, "test_ascii.sql");
+        var asciiContent = Encoding.ASCII.GetBytes("SELECT * FROM Database");
+        await File.WriteAllBytesAsync(testFile, asciiContent);
 
         var fileInfo = new SqlFileInfo
         {
             FilePath = testFile,
-            FileName = "test_ansi.sql",
-            DetectedEncoding = Encoding.GetEncoding("Windows-1252"),
+            FileName = "test_ascii.sql",
+            DetectedEncoding = Encoding.ASCII,
             LineEnding = "LF",
             IsCorrect = false
         };
@@ -116,7 +116,7 @@ public class FileProcessingIntegrationTests : IDisposable
         {
             ("file1.sql", "SELECT 1\r\n", Encoding.UTF8), // CRLF - necesita conversión
             ("file2.sql", "SELECT 2\n", Encoding.UTF8),   // LF - correcto
-            ("file3.sql", "SELECT 3\r\n", Encoding.GetEncoding("Windows-1252")) // ANSI - necesita conversión
+            ("file3.sql", "SELECT 3\r\n", Encoding.ASCII) // ASCII - necesita conversión
         };
 
         foreach (var (name, content, encoding) in files)

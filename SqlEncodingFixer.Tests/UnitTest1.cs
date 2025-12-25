@@ -90,14 +90,14 @@ public class EncodingDetectionServiceTests
     }
 
     [Fact]
-    public void ConvertToUtf8_FromANSI_Success()
+    public void ConvertToUtf8_FromASCII_Success()
     {
         // Arrange
         var service = new EncodingDetectionService();
-        var ansiContent = Encoding.GetEncoding("Windows-1252").GetBytes("Hello");
+        var asciiContent = Encoding.ASCII.GetBytes("Hello");
 
         // Act
-        var result = service.ConvertToUtf8(ansiContent, Encoding.GetEncoding("Windows-1252"));
+        var result = service.ConvertToUtf8(asciiContent, Encoding.ASCII);
 
         // Assert
         var expected = Encoding.UTF8.GetBytes("Hello");

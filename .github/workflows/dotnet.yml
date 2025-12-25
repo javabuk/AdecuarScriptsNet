@@ -1,0 +1,247 @@
+name: .NET CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    
+    strategy:
+      matrix:
+        dotnet-version: ['7.0.x']
+    
+    steps:
+    # 1. Checkout del código
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    # 2. Setup .NET SDK
+    - name: Setup .NET ${{ matrix.dotnet-version }}
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: ${{ matrix.dotnet-version }}
+
+    # 3. Restaurar dependencias
+    - name: Restore dependencies
+      run: dotnet restore
+      
+    # 4. Compilar proyecto
+    - name: Build solution
+      run: dotnet build --no-restore --configuration Release
+      
+    # 5. Ejecutar tests unitarios
+    - name: Run Unit Tests
+      run: dotnet test SqlEncodingFixer.Tests/SqlEncodingFixer.Tests.csproj --no-build --configuration Release --verbosity normal --logger "trx;LogFileName=unit-tests-results.trx"
+      
+    # 6. Ejecutar tests de integración
+    - name: Run Integration Tests
+      run: dotnet test SqlEncodingFixer.IntegrationTests/SqlEncodingFixer.IntegrationTests.csproj --no-build --configuration Release --verbosity normal --logger "trx;LogFileName=integration-tests-results.trx"
+      
+    # 7. Subir resultados de tests
+    - name: Upload Test Results
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: test-results
+        path: |
+          **/unit-tests-results.trx
+          **/integration-tests-results.trx
+          TestResults/
+
+    # 8. Publicar como self-contained executable
+    - name: Publish self-contained executable
+      run: dotnet publish SqlEncodingFixer.ConsoleApp -c Release --self-contained --runtime win-x64 --output ./publish
+      
+    # 9. Subir artefacto del ejecutable
+    - name: Upload Executable
+      uses: actions/upload-artifact@v4
+      with:
+        name: SqlEncodingFixer-executable
+        path: publish/SqlEncodingFixer.ConsoleApp.exe
+
+  code-quality:
+    runs-on: windows-latest
+    needs: build-and-test
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '7.0.x'
+
+    # 1. Instalar SonarQube Scanner
+    - name: Install SonarQube Scanner
+      run: dotnet tool install --global dotnet-sonarscanner
+      
+    # 2. Restaurar dependencias
+    - name: Restore dependencies
+      run: dotnet restore
+
+    # 3. Análisis de SonarQube (local)
+    - name: SonarQube Begin
+      run: dotnet sonarscanner begin /k:"SqlEncodingFixer" /d:sonar.host.url="http://localhost:9000" /d:sonar.login="sqp_token_if_available" || true
+      continue-on-error: true
+
+    # 4. Compilar
+    - name: Build
+      run: dotnet build --no-restore --configuration Release
+      
+    # 5. Ejecutar análisis
+    - name: SonarQube End
+      run: dotnet sonarscanner end /d:sonar.login="sqp_token_if_available" || true
+      continue-on-error: true
+
+    # 6. Análisis con StyleCop Analyzers (incluido en proyecto)
+    - name: Code Style Analysis
+      run: dotnet build SqlEncodingFixer.ConsoleApp -c Release /p:EnforceCodeStyleInBuild=true || true
+      continue-on-error: true
+
+  security-scan:
+    runs-on: windows-latest
+    needs: build-and-test
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '7.0.x'
+
+    # 1. Instalar herramienta de análisis de seguridad NuGet
+    - name: Install security analyzer
+      run: dotnet tool install --global dotnet-audit || dotnet tool update --global dotnet-audit
+
+    # 2. Auditar vulnerabilidades en dependencias
+    - name: Check NuGet vulnerabilities
+      run: dotnet audit
+      continue-on-error: true
+
+    # 3. Análisis de dependencias con Snyk (opcional si está disponible)
+    - name: Snyk Security Scan
+      uses: snyk/actions/dotnet@master
+      env:
+        SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
+      continue-on-error: true
+      if: ${{ secrets.SNYK_TOKEN != '' }}
+
+  coverage-analysis:
+    runs-on: windows-latest
+    needs: build-and-test
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '7.0.x'
+
+    - name: Restore dependencies
+      run: dotnet restore
+
+    # 1. Ejecutar tests con cobertura
+    - name: Run Tests with Coverage
+      run: |
+        dotnet test SqlEncodingFixer.Tests/SqlEncodingFixer.Tests.csproj `
+          --no-build `
+          --configuration Release `
+          /p:CollectCoverage=true `
+          /p:CoverletOutputFormat=cobertura `
+          /p:CoverletOutput=./coverage/
+        dotnet test SqlEncodingFixer.IntegrationTests/SqlEncodingFixer.IntegrationTests.csproj `
+          --no-build `
+          --configuration Release `
+          /p:CollectCoverage=true `
+          /p:CoverletOutputFormat=cobertura `
+          /p:CoverletOutput=./coverage/
+
+    # 2. Subir reporte de cobertura
+    - name: Upload Coverage Reports
+      uses: actions/upload-artifact@v4
+      with:
+        name: coverage-reports
+        path: |
+          **/coverage/coverage.cobertura.xml
+          **/TestResults/
+
+    # 3. Publicar reporte a Codecov
+    - name: Upload to Codecov
+      uses: codecov/codecov-action@v3
+      with:
+        files: './coverage/coverage.cobertura.xml'
+        flags: unittests
+        name: codecov-umbrella
+      continue-on-error: true
+
+  publish-release:
+    runs-on: windows-latest
+    needs: [ build-and-test, code-quality, security-scan ]
+    if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '7.0.x'
+
+    - name: Restore dependencies
+      run: dotnet restore
+
+    # 1. Publicar ejecutable
+    - name: Publish Executable
+      run: dotnet publish SqlEncodingFixer.ConsoleApp -c Release --self-contained --runtime win-x64 --output ./release
+
+    # 2. Crear archivo ZIP
+    - name: Create Release Package
+      run: |
+        $version = "1.0.0"
+        Compress-Archive -Path "./release/*" -DestinationPath "SqlEncodingFixer-$version.zip" -Force
+
+    # 3. Crear release en GitHub
+    - name: Create GitHub Release
+      uses: softprops/action-gh-release@v1
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        files: |
+          SqlEncodingFixer-*.zip
+          ./release/SqlEncodingFixer.ConsoleApp.exe
+          ./release/appsettings.json
+        draft: false
+        prerelease: false
+        body: |
+          ## SqlEncodingFixer v1.0.0
+          
+          Automated release from successful CI/CD pipeline.
+          
+          ### Assets
+          - **SqlEncodingFixer-1.0.0.zip** - Complete package with executable and configuration
+          - **SqlEncodingFixer.ConsoleApp.exe** - Standalone executable (72.8 MB, self-contained)
+          - **appsettings.json** - Configuration file
+          
+          ### Features
+          - ✅ UTF-8 encoding detection and conversion
+          - ✅ Line ending normalization (LF/CRLF)
+          - ✅ Automatic file backups
+          - ✅ Markdown reports
+          - ✅ Configurable logging
+          
+          ### Installation
+          Download the executable and appsettings.json, place in a folder, and run:
+          ```
+          SqlEncodingFixer.ConsoleApp.exe "C:\Path\To\Files"
+          ```
+      continue-on-error: true

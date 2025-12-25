@@ -1,0 +1,215 @@
+name: Code Quality Analysis
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+
+jobs:
+  analyze:
+    runs-on: windows-latest
+    
+    permissions:
+      security-events: write
+      contents: read
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '7.0.x'
+
+    # 1. Análisis con GitHub Code Scanning (CodeQL)
+    - name: Initialize CodeQL
+      uses: github/codeql-action/init@v2
+      with:
+        languages: 'csharp'
+
+    # 2. Compilar para análisis
+    - name: Build for analysis
+      run: dotnet build --configuration Release
+
+    # 3. Ejecutar análisis CodeQL
+    - name: Perform CodeQL Analysis
+      uses: github/codeql-action/analyze@v2
+
+  dotnet-format:
+    runs-on: windows-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '7.0.x'
+
+    # 1. Verificar formatos de código
+    - name: Restore dependencies
+      run: dotnet restore
+
+    - name: Check code formatting
+      run: dotnet format --verify-no-changes --verbosity diagnostic --exclude "**/bin/**,**/obj/**"
+      continue-on-error: true
+
+    # 2. Instalar y ejecutar StyleCop Analyzers
+    - name: Run StyleCop Analyzers
+      run: dotnet build SqlEncodingFixer.ConsoleApp -c Release /p:EnforceCodeStyleInBuild=true
+      continue-on-error: true
+
+  test-coverage:
+    runs-on: windows-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '7.0.x'
+
+    - name: Restore dependencies
+      run: dotnet restore
+
+    # 1. Ejecutar tests con cobertura
+    - name: Run tests with coverage
+      run: |
+        dotnet test SqlEncodingFixer.Tests/SqlEncodingFixer.Tests.csproj `
+          --no-restore `
+          --configuration Release `
+          /p:CollectCoverage=true `
+          /p:CoverletOutputFormat='cobertura' `
+          /p:CoverletOutput='./coverage/'
+        
+        dotnet test SqlEncodingFixer.IntegrationTests/SqlEncodingFixer.IntegrationTests.csproj `
+          --no-restore `
+          --configuration Release `
+          /p:CollectCoverage=true `
+          /p:CoverletOutputFormat='cobertura' `
+          /p:CoverletOutput='./coverage/'
+
+    # 2. Generar reporte de cobertura
+    - name: Generate coverage report
+      run: |
+        dotnet tool install --global reportgenerator
+        reportgenerator `
+          -reports:"**/coverage/coverage.cobertura.xml" `
+          -targetdir:"./coverage-report" `
+          -reporttypes:"Html;MarkdownSummary"
+      continue-on-error: true
+
+    # 3. Subir artefactos
+    - name: Upload coverage artifacts
+      uses: actions/upload-artifact@v4
+      with:
+        name: coverage-report
+        path: |
+          ./coverage-report/
+          **/coverage/coverage.cobertura.xml
+      continue-on-error: true
+
+  dependency-check:
+    runs-on: windows-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '7.0.x'
+
+    # 1. Auditar vulnerabilidades de dependencias
+    - name: Install audit tool
+      run: dotnet tool install --global dotnet-audit || dotnet tool update --global dotnet-audit
+
+    - name: Run dependency security audit
+      run: dotnet audit
+      continue-on-error: true
+
+    # 2. Verificar actualizaciones disponibles
+    - name: Check for package updates
+      run: dotnet outdated --include-prerelease
+      continue-on-error: true
+
+  architecture-review:
+    runs-on: windows-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '7.0.x'
+
+    # 1. Compilar y verificar estructura
+    - name: Restore dependencies
+      run: dotnet restore
+
+    - name: Build for architecture review
+      run: dotnet build --configuration Release --verbosity detailed
+
+    # 2. Generar documentación de assemblies
+    - name: Generate assembly info
+      run: |
+        $assemblies = Get-ChildItem -Path "./SqlEncodingFixer.ConsoleApp/bin/Release/net7.0/*.dll" -Exclude "System.*", "Microsoft.*"
+        foreach ($assembly in $assemblies) {
+          Write-Host "Assembly: $($assembly.Name)"
+          Write-Host "Size: $([math]::Round($assembly.Length / 1MB, 2)) MB"
+        }
+      shell: pwsh
+
+  build-validation:
+    runs-on: windows-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: '7.0.x'
+
+    # 1. Validar solución
+    - name: Restore
+      run: dotnet restore
+
+    - name: Verify solution structure
+      run: |
+        if (-not (Test-Path "SqlEncodingFixer.sln")) {
+          Write-Error "Solution file not found!"
+          exit 1
+        }
+        Write-Host "Solution file verified"
+
+    # 2. Compilar en diferentes configuraciones
+    - name: Build Debug configuration
+      run: dotnet build --configuration Debug --no-restore
+
+    - name: Build Release configuration
+      run: dotnet build --configuration Release --no-restore
+
+    # 3. Validar documentación
+    - name: Verify documentation
+      run: |
+        $docs = @("README.md", "GUIA_USUARIO.md", "DOCUMENTACION_TECNICA.md", "DISTRIBUCION.md")
+        foreach ($doc in $docs) {
+          if (Test-Path $doc) {
+            Write-Host "✓ Found: $doc"
+          } else {
+            Write-Warning "Missing: $doc"
+          }
+        }
+      shell: pwsh
