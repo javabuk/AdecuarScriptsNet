@@ -1,0 +1,88 @@
+# Build results
+[Dd]ebug/
+[Dd]ebugPublic/
+[Rr]elease/
+[Rr]eleases/
+x64/
+x86/
+[Ww][Ii][Nn]32/
+[Aa][Rr][Mm]/
+[Aa][Rr][Mm]64/
+bld/
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+
+# Visual Studio cache/options directory
+.vs/
+
+# Visual Studio Code
+.vscode/
+*.code-workspace
+
+# Rider
+.idea/
+*.sln.iml
+
+# User-specific files
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+
+# Nuget
+*.nupkg
+*.snupkg
+
+# Test Results
+TestResults/
+.coverage/
+*.coverage
+*.coveragexml
+
+# NuGet v3's project.lock.json and project.assets.json
+*.lock.json
+project.lock.json
+project.assets.json
+
+# Microsoft Visual Studio Trace Files
+*.vsp
+*.vspscc
+*.sap
+
+# Backup files
+*.bak
+Backups/
+Backup_*/
+
+# Application specific
+Logs/
+*.log
+
+# Local appsettings overrides
+appsettings.local.json
+appsettings.*.json
+!appsettings.json
+
+# OS files
+.DS_Store
+Thumbs.db
+.vs/
+*.swp
+*.swo
+
+# Temporary files
+*.tmp
+temp/
+
+# Publishing
+publish/
+PublishProfiles/
+
+# WinGet artifacts
+*.exe
+*.dll
+
+# CrowdStrike
+.crowdstrike/
